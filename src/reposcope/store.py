@@ -83,6 +83,17 @@ DO $$ BEGIN
         ALTER TABLE symbols ADD COLUMN embed_model text;
     END IF;
 END $$;
+-- lean_tsv: for class symbols only, the search text WITHOUT the concatenated member signatures
+-- (path, qualname, header, docstring; see lean_class_text). `tsv` is left as it is so the bm25
+-- baseline stays reproducible; bm25v2 scores classes on this. NULL for other kinds, and for class
+-- rows indexed before the column existed until backfill_lean_tsv fills them. Adding a nullable
+-- column is a catalog-only change: no table rewrite, no re-index.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'symbols' AND column_name = 'lean_tsv') THEN
+        ALTER TABLE symbols ADD COLUMN lean_tsv tsvector;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS symbols_fv   ON symbols (file_version_id);
 CREATE INDEX IF NOT EXISTS symbols_qual ON symbols (qualname);
 CREATE INDEX IF NOT EXISTS symbols_name ON symbols (name);
@@ -168,7 +179,48 @@ def insert_file_version(conn: psycopg.Connection, repo: int, blob_sha: str, pf: 
         with cur.copy("COPY edges (file_version_id, src, kind, dst_name, dst_qualname) FROM STDIN") as cp:
             for e in pf.edges:
                 cp.write_row((fv, e.src, e.kind, e.dst_name, e.dst_qualname))
+    classes = [s for s in pf.symbols if s.kind == "class"]
+    if classes:
+        conn.execute(
+            "UPDATE symbols s SET lean_tsv = to_tsvector('simple', x.txt) "
+            "FROM unnest(%s::text[], %s::int[], %s::text[]) AS x(qualname, start_line, txt) "
+            "WHERE s.file_version_id = %s AND s.kind = 'class' "
+            "AND s.qualname = x.qualname AND s.start_line = x.start_line",
+            ([s.qualname for s in classes], [s.start_line for s in classes],
+             [lean_class_text(pf.path, s.qualname, s.signature, s.docstring) for s in classes], fv))
     return fv
+
+
+def lean_class_text(path: str, qualname: str, signature: str, docstring: str) -> str:
+    """Class search text without member signatures (members are indexed as their own symbols)."""
+    return _clean(search_text(path, qualname, signature, docstring))
+
+
+def backfill_lean_tsv(conn: psycopg.Connection, snapshot_id: int | None = None) -> int:
+    """Fill lean_tsv for class rows indexed before the column existed; returns rows updated.
+
+    Restricted to one snapshot when ``snapshot_id`` is given (cheap enough to call before a query).
+    Idempotent. Does not commit: the caller decides when.
+    """
+    scope = ("JOIN snapshot_files sf ON sf.file_version_id = s.file_version_id AND sf.snapshot_id = %s"
+             if snapshot_id is not None else "")
+    rows = conn.execute(
+        f"SELECT DISTINCT s.id, fv.path, s.qualname, s.signature, s.docstring FROM symbols s "
+        f"JOIN file_versions fv ON fv.id = s.file_version_id {scope} "
+        f"WHERE s.kind = 'class' AND s.lean_tsv IS NULL",
+        (snapshot_id,) if snapshot_id is not None else ()).fetchall()
+    if not rows:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE IF NOT EXISTS _lean (id bigint PRIMARY KEY, txt text) "
+                    "ON COMMIT DELETE ROWS")
+        with cur.copy("COPY _lean (id, txt) FROM STDIN") as cp:
+            for sid, path, qualname, signature, docstring in rows:
+                cp.write_row((sid, lean_class_text(path, qualname, signature, docstring)))
+        cur.execute("UPDATE symbols s SET lean_tsv = to_tsvector('simple', l.txt) FROM _lean l "
+                    "WHERE s.id = l.id")
+        cur.execute("DELETE FROM _lean")  # in case the caller keeps the transaction open
+    return len(rows)
 
 
 def _clean(s: str) -> str:

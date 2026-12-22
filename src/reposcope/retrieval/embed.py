@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import psycopg
 
 from .. import store
+from .filters import TEST_PATH_PATTERN, not_test_sql
 
 if TYPE_CHECKING:  # numpy arrives with the embed extra; keep import-time deps to the base set
     import numpy as np
@@ -213,39 +214,48 @@ class EmbedReport:
         return self.embedded / self.seconds if self.seconds > 0 else 0.0
 
 
-def pending_count(conn: psycopg.Connection, snapshot_id: int) -> tuple[int, int]:
+def _scope(exclude_tests: bool) -> str:
+    return f"AND {not_test_sql('sf.path')}" if exclude_tests else ""
+
+
+def pending_count(conn: psycopg.Connection, snapshot_id: int,
+                  exclude_tests: bool = False) -> tuple[int, int]:
     """(symbols needing an embedding, symbols with a current one) in the snapshot.
 
     "Current" means embedded by this encoder (EMBED_TAG); stale or untagged vectors count as missing.
+    With ``exclude_tests`` only non-test files count (see filters.py): a retriever that never returns
+    test files does not need them embedded.
     """
     row = conn.execute(
-        """
+        f"""
         SELECT count(*) FILTER (WHERE s.embed_model IS DISTINCT FROM %(tag)s),
                count(*) FILTER (WHERE s.embed_model = %(tag)s)
         FROM snapshot_files sf JOIN symbols s ON s.file_version_id = sf.file_version_id
-        WHERE sf.snapshot_id = %(snap)s
-        """, {"tag": EMBED_TAG, "snap": snapshot_id}).fetchone()
+        WHERE sf.snapshot_id = %(snap)s {_scope(exclude_tests)}
+        """, {"tag": EMBED_TAG, "snap": snapshot_id, "test_rx": TEST_PATH_PATTERN}).fetchone()
     assert row is not None
     return int(row[0]), int(row[1])
 
 
 def embed_snapshot(conn: psycopg.Connection, snapshot_id: int, batch_size: int = DEFAULT_BATCH,
-                   chunk: int = WRITE_CHUNK) -> EmbedReport:
+                   chunk: int = WRITE_CHUNK, exclude_tests: bool = False) -> EmbedReport:
     """Embed every symbol of the snapshot that has no embedding yet. Commits after each chunk.
 
     Committing per chunk makes a long first run resumable: kill it and the next call carries on.
     The caller's open transaction is committed too, so call it between units of work.
+    ``exclude_tests`` skips symbols in test files (filters.py).
     """
     t0 = time.perf_counter()
     # DISTINCT: one file version can appear at two paths of a snapshot (copied files)
     ids = [int(r[0]) for r in conn.execute(
-        """
+        f"""
         SELECT DISTINCT s.id
         FROM snapshot_files sf JOIN symbols s ON s.file_version_id = sf.file_version_id
-        WHERE sf.snapshot_id = %s AND s.embed_model IS DISTINCT FROM %s
+        WHERE sf.snapshot_id = %(snap)s AND s.embed_model IS DISTINCT FROM %(tag)s
+              {_scope(exclude_tests)}
         ORDER BY s.id
-        """, (snapshot_id, EMBED_TAG)).fetchall()]
-    already = pending_count(conn, snapshot_id)[1]
+        """, {"snap": snapshot_id, "tag": EMBED_TAG, "test_rx": TEST_PATH_PATTERN}).fetchall()]
+    already = pending_count(conn, snapshot_id, exclude_tests)[1]
 
     done = 0
     for i in range(0, len(ids), chunk):

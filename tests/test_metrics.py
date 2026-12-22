@@ -86,3 +86,16 @@ def test_aggregate_empty() -> None:
     agg = aggregate([])
     assert agg["overall"]["n"] == 0
     assert agg["per_repo"] == {}
+
+
+def test_percentile_nearest_rank_and_latency_fields() -> None:
+    from reposcope.eval.metrics import percentile
+
+    xs = [float(i) for i in range(1, 21)]           # 1..20
+    assert percentile(xs, 95) == 19.0 and percentile(xs, 50) == 10.0 and percentile(xs, 100) == 20.0
+    assert percentile([], 95) == 0.0
+    with pytest.raises(ValueError):
+        percentile(xs, 0)
+    rs = [Result(str(i), "r", [], [], frozenset(), frozenset(), latency_s=x) for i, x in enumerate(xs)]
+    o = aggregate(rs)["overall"]
+    assert (o["latency_s_p50"], o["latency_s_p95"], o["latency_s_max"]) == (10.0, 19.0, 20.0)

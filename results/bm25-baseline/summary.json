@@ -46,6 +46,9 @@
         "cost_usd_total": 0.0,
         "cost_usd_mean": 0.0,
         "latency_s_mean": 31.135385999999997,
+        "latency_s_p50": 17.26778,
+        "latency_s_p95": 113.70294,
+        "latency_s_max": 269.15353,
         "tokens_mean": 0.0
       },
       "per_repo": {
@@ -86,6 +89,9 @@
           "cost_usd_total": 0.0,
           "cost_usd_mean": 0.0,
           "latency_s_mean": 31.42752307017544,
+          "latency_s_p50": 16.42368,
+          "latency_s_p95": 127.83818,
+          "latency_s_max": 269.15353,
           "tokens_mean": 0.0
         },
         "pallets/flask": {
@@ -125,6 +131,9 @@
           "cost_usd_total": 0.0,
           "cost_usd_mean": 0.0,
           "latency_s_mean": 0.58038,
+          "latency_s_p50": 0.67892,
+          "latency_s_p95": 0.75546,
+          "latency_s_max": 0.75546,
           "tokens_mean": 0.0
         },
         "psf/requests": {
@@ -164,6 +173,9 @@
           "cost_usd_total": 0.0,
           "cost_usd_mean": 0.0,
           "latency_s_mean": 10.275188333333334,
+          "latency_s_p50": 0.57732,
+          "latency_s_p95": 58.61439,
+          "latency_s_max": 58.61439,
           "tokens_mean": 0.0
         },
         "pytest-dev/pytest": {
@@ -203,6 +215,9 @@
           "cost_usd_total": 0.0,
           "cost_usd_mean": 0.0,
           "latency_s_mean": 41.93083176470588,
+          "latency_s_p50": 36.62,
+          "latency_s_p95": 111.27631,
+          "latency_s_max": 111.27631,
           "tokens_mean": 0.0
         }
       }

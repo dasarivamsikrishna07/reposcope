@@ -35,11 +35,17 @@ def _snap(repo: str) -> tuple[psycopg.Connection, int]:
 
 
 @app.command()
-def search(repo: str, query: str, limit: int = 10) -> None:
-    """Keyword search over symbols in the latest snapshot of REPO."""
+def search(repo: str, query: str, limit: int = 10,
+           retriever: str = typer.Option("bm25v2", help="any registered retriever: bm25, bm25v2, "
+                                         "bm25v2-notests, dense, hybridv2, ...")) -> None:
+    """Search symbols in the latest snapshot of REPO for QUERY (e.g. an issue's text)."""
+    from .retrieval import REGISTRY
+
+    if retriever not in REGISTRY:
+        raise typer.BadParameter(f"unknown retriever {retriever!r}; registered: {sorted(REGISTRY)}")
     conn, snap = _snap(repo)
     with conn:
-        hits = store.search(conn, snap, query, limit)
+        hits = REGISTRY[retriever]().retrieve(conn, snap, query, limit)
     t = Table("score", "kind", "symbol", "location")
     for h in hits:
         t.add_row(f"{h.score:.3f}", h.kind, h.qualname, f"{h.path}:{h.start_line}")

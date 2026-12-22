@@ -13,6 +13,7 @@ Conventions:
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -98,14 +99,28 @@ def _level(pairs: list[tuple[list[str], frozenset[str]]], ks: Sequence[int]) -> 
     return out
 
 
+def percentile(values: Iterable[float], q: float) -> float:
+    """Nearest-rank percentile (the smallest value with at least q% of values at or below it)."""
+    xs = sorted(values)
+    if not xs:
+        return 0.0
+    if not 0 < q <= 100:
+        raise ValueError("q must be in (0, 100]")
+    return xs[max(0, math.ceil(q / 100 * len(xs)) - 1)]
+
+
 def _summarize(results: Sequence[Result], ks: Sequence[int]) -> dict[str, Any]:
+    lat = [r.latency_s for r in results]
     return {
         "n": len(results),
         "file": _level([(r.ranked_files, r.gold_files) for r in results], ks),
         "function": _level([(r.ranked_functions, r.gold_functions) for r in results], ks),
         "cost_usd_total": sum(r.cost_usd for r in results),
         "cost_usd_mean": fmean(r.cost_usd for r in results) if results else 0.0,
-        "latency_s_mean": fmean(r.latency_s for r in results) if results else 0.0,
+        "latency_s_mean": fmean(lat) if results else 0.0,
+        "latency_s_p50": percentile(lat, 50),
+        "latency_s_p95": percentile(lat, 95),
+        "latency_s_max": max(lat, default=0.0),
         "tokens_mean": fmean(r.tokens for r in results) if results else 0.0,
     }
 

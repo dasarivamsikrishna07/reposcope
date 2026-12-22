@@ -189,7 +189,7 @@ def _pct(x: Any) -> str:
 def render_markdown(summary: dict[str, Any], run_id: str) -> str:
     ks = summary["ks"]
     head = (["retriever", "scope", "n"] + [f"file Acc@{k}" for k in ks] + ["file MRR"]
-            + [f"func Acc@{k}" for k in ks if k >= 5] + ["func n", "latency ms"])
+            + [f"func Acc@{k}" for k in ks if k >= 5] + ["func n", "latency ms", "p95 ms"])
     lines = [f"# RepoScope eval `{run_id}`", "",
              "Acc@k = any gold item in top-k (Agentless/LocAgent convention), in %. "
              f"MRR is computed over the top {summary['top_n_kept']} kept items.", "",
@@ -201,7 +201,8 @@ def render_markdown(summary: dict[str, Any], run_id: str) -> str:
             row = ([name, scope, str(s["n"])] + [_pct(f.get(f"acc@{k}")) for k in ks]
                    + [f"{float(f.get('mrr', 0.0)):.3f}"]
                    + [_pct(fn.get(f"acc@{k}")) for k in ks if k >= 5]
-                   + [str(int(fn["n"])), f"{1000 * float(s['latency_s_mean']):.1f}"])
+                   + [str(int(fn["n"])), f"{1000 * float(s['latency_s_mean']):.1f}",
+                      f"{1000 * float(s.get('latency_s_p95', 0.0)):.1f}"])
             lines.append("| " + " | ".join(row) + " |")
     lines += ["", "## Indexing (each instance's base commit, content-addressed)", "",
               "| repo | instances | new snapshots | files in snapshots | parsed | reused | reuse % "
@@ -213,13 +214,19 @@ def render_markdown(summary: dict[str, Any], run_id: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def rebuild_summary(out_dir: Path, ks: Sequence[int] = DEFAULT_KS) -> dict[str, Any]:
+    """Recompute summary.json / summary.md of an existing run from its instances.jsonl."""
+    return _write_summary(out_dir, out_dir.name, _read_records(out_dir / "instances.jsonl"), ks)
+
+
 def _write_summary(out_dir: Path, run_id: str, records: list[dict[str, Any]],
                    ks: Sequence[int]) -> dict[str, Any]:
     summary = summarize(records, ks)
     summary = {"run_id": run_id, **summary}
+    # newline="\n": committed result files stay LF on Windows too
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=False) + "\n",
-                                          encoding="utf-8")
-    (out_dir / "summary.md").write_text(render_markdown(summary, run_id), encoding="utf-8")
+                                          encoding="utf-8", newline="\n")
+    (out_dir / "summary.md").write_text(render_markdown(summary, run_id), encoding="utf-8", newline="\n")
     return summary
 
 
@@ -257,7 +264,7 @@ def run(retriever_names: Sequence[str], repos: Sequence[str] | None = None, limi
     repos_dir = repos_dir or default_repos_dir()
 
     instances = select_instances(repos, limit)
-    with psycopg.connect(dsn or store.dsn()) as conn, jsonl.open("a", encoding="utf-8") as fh:
+    with psycopg.connect(dsn or store.dsn()) as conn, jsonl.open("a", encoding="utf-8", newline="\n") as fh:
         for n, inst in enumerate(instances, 1):
             todo = [(name, r) for name, r in retrievers if (inst.instance_id, name) not in done]
             if not todo:

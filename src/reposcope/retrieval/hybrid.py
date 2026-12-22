@@ -16,6 +16,7 @@ import psycopg
 
 from .base import RankedSymbol, Retriever, register
 from .bm25 import BM25Retriever
+from .bm25v2 import VARIANTS, BM25V2Retriever
 from .dense import DenseRetriever
 
 RRF_K = 60
@@ -46,7 +47,8 @@ class HybridRetriever:
     name = "hybrid"
 
     def __init__(self, retrievers: Sequence[Retriever] | None = None,
-                 candidates: int = CANDIDATES, rrf_k: int = RRF_K) -> None:
+                 candidates: int = CANDIDATES, rrf_k: int = RRF_K, name: str = "hybrid") -> None:
+        self.name = name
         self.retrievers: list[Retriever] = (list(retrievers) if retrievers is not None
                                             else [BM25Retriever(), DenseRetriever()])
         self.candidates = candidates
@@ -62,3 +64,17 @@ class HybridRetriever:
 @register("hybrid")
 def _hybrid() -> Retriever:
     return HybridRetriever()
+
+
+@register("hybridv2")
+def _hybridv2() -> Retriever:
+    """RRF(bm25v2, dense): the baseline hybrid with the improved lexical side."""
+    return HybridRetriever([BM25V2Retriever(VARIANTS["bm25v2"], "bm25v2"), DenseRetriever()],
+                           name="hybridv2")
+
+
+@register("hybridv2-notests")
+def _hybridv2_notests() -> Retriever:
+    """RRF(bm25v2-notests, dense-notests): both sides drop test files (filters.py)."""
+    return HybridRetriever([BM25V2Retriever(VARIANTS["bm25v2-notests"], "bm25v2-notests"),
+                            DenseRetriever(exclude_tests=True)], name="hybridv2-notests")
