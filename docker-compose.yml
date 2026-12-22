@@ -1,0 +1,19 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: reposcope-db
+    environment:
+      POSTGRES_USER: reposcope
+      POSTGRES_PASSWORD: reposcope   # local dev only; never reuse
+      POSTGRES_DB: reposcope
+    ports:
+      - "127.0.0.1:5433:5432"         # 5433 so it never clashes with a local Postgres
+    volumes:
+      - reposcope-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reposcope"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  reposcope-pg:

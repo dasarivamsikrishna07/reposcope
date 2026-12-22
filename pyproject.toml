@@ -1,0 +1,49 @@
+[project]
+name = "reposcope"
+version = "0.1.0"
+description = "Graph-RAG code localization: given an issue, find the code to change."
+requires-python = ">=3.12"
+dependencies = [
+    "tree-sitter>=0.23",
+    "tree-sitter-python>=0.23",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.9",
+    "typer>=0.12",
+    "rich>=13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+# Dense / hybrid retrieval (bge-small-en-v1.5). Default backend: onnxruntime, no torch needed.
+embed = ["onnxruntime>=1.17", "tokenizers>=0.15", "huggingface-hub>=0.20", "numpy>=1.26"]
+# Optional torch backend (same vectors). Install CPU torch first to skip the multi-GB CUDA wheels:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch
+#   pip install -e ".[embed,embed-torch]"
+embed-torch = ["sentence-transformers>=3.0", "torch>=2.2"]
+
+[project.scripts]
+reposcope = "reposcope.cli:app"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["db: needs the Postgres container (docker compose up -d)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["tests/fixtures", "data"]  # fixtures are deliberately incomplete code
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["SIM905"]  # "a b c".split() is the readable way to write a word list
+
+[tool.mypy]
+strict = true
+ignore_missing_imports = true
